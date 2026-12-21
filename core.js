@@ -152,19 +152,26 @@ function balances(today) {
 }
 
 // ===== 固定の支払いを自動で記録 =====
+// 固定の支払いの支払い日のうち、from の翌日から to までのもの
+function fixedDates(f, from, to) {
+  const sp = parse(f.start), sym = sp.y + '-' + pad(sp.m), out = [];
+  for (let k = 0; k < 1200; k++) {
+    const date = clampDay(addMonths(sym, k * f.every), f.day);
+    if (date > to || (f.end && date > f.end)) break;
+    if (date < f.start || date <= from) continue;
+    out.push(date);
+  }
+  return out;
+}
 function runFixed() {
   const today = todayStr();
   let made = 0;
   db.fixed.forEach(f => {
-    const sp = parse(f.start), sym = sp.y + '-' + pad(sp.m);
-    for (let k = 0; k < 1200; k++) {
-      const date = clampDay(addMonths(sym, k * f.every), f.day);
-      if (date > today || (f.end && date > f.end)) break;
-      if (date < f.start || date <= f.done) continue;
+    fixedDates(f, f.done, today).forEach(date => {
       const e = {id: uid(), type: 'out', date: date, amount: f.amount, memo: f.name, m: {k: f.m.k, id: f.m.id}, cat: f.cat, fixed: f.id};
       if (f.variable) e.est = true;
       db.entries.push(e); made++;
-    }
+    });
     if (today > f.done) f.done = today;
   });
   return made;

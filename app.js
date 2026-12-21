@@ -128,6 +128,10 @@ function monthTotals(ym) {
 function viewCal() {
   const ym = ui.calMonth, t = monthTotals(ym), dues = {};
   cardDues().forEach(x => { (dues[x.due] || (dues[x.due] = [])).push(x); });
+  // これから来る固定の支払い(記録は支払い日に自動で入る)
+  const plans = {}, a0 = ym.split('-').map(Number), mStart = ymd(a0[0], a0[1], 1), mEnd = ymd(a0[0], a0[1], dim(a0[0], a0[1]));
+  const tdy = todayStr();
+  db.fixed.forEach(f => fixedDates(f, addDays(mStart, -8) > tdy ? addDays(mStart, -8) : tdy, addDays(mEnd, 8)).forEach(d => { (plans[d] || (plans[d] = [])).push(f); }));
   const a = ym.split('-').map(Number), first = ymd(a[0], a[1], 1), lead = dow(first), n = dim(a[0], a[1]);
   let cells = WD.map((w, i) => `<div class="h ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${w}</div>`).join('');
   const start = addDays(first, -lead), total = Math.ceil((lead + n) / 7) * 7;
@@ -136,10 +140,10 @@ function viewCal() {
     const hol = holidays(parse(d).y)[d];
     cells += `<button class="d ${inM ? '' : 'off'} ${d === ui.calSel ? 'sel' : ''} ${w === 0 || hol ? 'sun' : w === 6 ? 'sat' : ''}" data-act="day" data-v="${d}"><span class="n">${parse(d).d}</span>` +
       (s && s.in ? `<span class="a in">${s.in.toLocaleString('ja-JP')}</span>` : '') + (s && s.out ? `<span class="a out">${s.out.toLocaleString('ja-JP')}</span>` : '') +
-      (dues[d] ? '<span class="due">💳</span>' : '') + '</button>';
+      (dues[d] ? '<span class="due">💳</span>' : '') + (plans[d] ? '<span class="due">🔁</span>' : '') + '</button>';
   }
   const sel = ui.calSel, rows = db.entries.filter(e => e.date === sel).sort((x, y) => x.id < y.id ? -1 : 1);
-  const dayDues = dues[sel] || [];
+  const dayDues = dues[sel] || [], dayPlans = plans[sel] || [];
   const dayTotal = rows.reduce((s, e) => s + (e.type === 'in' ? e.amount : e.type === 'out' ? -e.amount : 0), 0);
   return `<div class="nav"><button data-act="calm" data-v="-1">‹</button><span class="t">${monthLabel(ym)}</span><button data-act="calm" data-v="1">›</button></div>
     <div class="cal">${cells}</div>
@@ -147,7 +151,8 @@ function viewCal() {
     <div class="card"><div class="row"><b>${dateLabel(sel)}${holidays(parse(sel).y)[sel] ? '<span class="badge">' + esc(holidays(parse(sel).y)[sel]) + '</span>' : ''}</b><span class="num ${dayTotal < 0 ? 'out' : dayTotal > 0 ? 'in' : ''}">${yen(dayTotal)}</span></div>
     <div class="list">${rows.map(e => entryRow(e, `data-act="edit" data-v="${e.id}"`)).join('')}
     ${dayDues.map(x => { const c = cardById(x.card); return `<div class="item"><div class="ico">💳</div><div class="mid"><div>${esc(c.name)} 引き落とし</div><div class="sub">${esc(methodName({k: 'acct', id: c.acct}))}から</div></div><div class="num">${yen(x.amount)}</div></div>`; }).join('')}
-    ${rows.length || dayDues.length ? '' : '<div class="empty">この日の記録はありません</div>'}</div>
+    ${dayPlans.map(f => `<div class="item" data-act="fixed-edit" data-v="${f.id}"><div class="ico">${esc(catById(f.cat) ? catById(f.cat).emoji : '🔁')}</div><div class="mid"><div>${esc(f.name)}<span class="badge">固定の予定</span>${f.variable ? '<span class="badge w">変動あり</span>' : ''}</div><div class="sub">${esc(methodName(f.m))}</div></div><div class="num">${yen(f.amount)}</div></div>`).join('')}
+    ${rows.length || dayDues.length || dayPlans.length ? '' : '<div class="empty">この日の記録はありません</div>'}</div>
     <button class="block" data-act="add-day">この日に記録する</button></div>`;
 }
 
@@ -245,7 +250,7 @@ const pages = {
   accounts: () => ({title: '口座の管理', html: () => { const bal = balances(todayStr());
     return '<div class="card list">' + (db.accounts.map(a => listRow('👛', a.name, '開始時点 ' + yen(a.start), yen(bal[a.id]), 'acct-edit', a.id)).join('') || '<div class="empty">口座がありません</div>') + '</div><button class="block primary" data-act="acct-edit" data-v="">口座を追加</button>'; }}),
   cards: () => ({title: 'カードの管理', html: () => '<div class="card list">' + (db.cards.map(c => listRow('💳', c.name, cardText(c) + ' / ' + methodName({k: 'acct', id: c.acct}), '', 'card-edit', c.id)).join('') || '<div class="empty">カードがありません</div>') + '</div><button class="block primary" data-act="card-edit" data-v="">カードを追加</button>'}),
-  cats: () => ({title: 'カテゴリの管理', html: () => `<div class="seg seg2"><button class="${ui.catKind === 'out' ? 'on' : ''}" data-act="catkind" data-v="out">支出</button><button class="${ui.catKind === 'in' ? 'on' : ''}" data-act="catkind" data-v="in">収入</button></div><div class="card list">` + (catsOf(ui.catKind).map(c => listRow(c.emoji, c.name, '', '', 'cat-edit', c.id)).join('') || '<div class="empty">カテゴリがありません</div>') + '</div><button class="block primary" data-act="cat-edit" data-v="">カテゴリを追加</button>'}),
+  cats: () => ({title: 'カテゴリの管理', html: () => `<div class="seg seg2"><button class="${ui.catKind === 'out' ? 'on' : ''}" data-act="catkind" data-v="out">支出</button><button class="${ui.catKind === 'in' ? 'on' : ''}" data-act="catkind" data-v="in">収入</button></div><div class="card list">` + (catsOf(ui.catKind).map((c, i, l) => `<div class="item"><div class="ico">${esc(c.emoji)}</div><div class="mid" data-act="cat-edit" data-v="${esc(c.id)}"><div>${esc(c.name)}</div></div><button class="small" data-act="cat-move" data-v="${esc(c.id)}" data-d="-1" aria-label="上へ" ${i === 0 ? 'disabled' : ''}>▲</button><button class="small" style="margin-left:6px" data-act="cat-move" data-v="${esc(c.id)}" data-d="1" aria-label="下へ" ${i === l.length - 1 ? 'disabled' : ''}>▼</button></div>`).join('') || '<div class="empty">カテゴリがありません</div>') + '</div><button class="block primary" data-act="cat-edit" data-v="">カテゴリを追加</button>'}),
   fixeds: () => ({title: '固定の支払い', html: () => '<div class="card list">' + (db.fixed.map(f => listRow(catById(f.cat) ? catById(f.cat).emoji : '🔁', f.name + (f.variable ? '(変動あり)' : ''), cycleText(f) + ' / ' + methodName(f.m), yen(f.amount), 'fixed-edit', f.id)).join('') || '<div class="empty">登録がありません</div>') + '</div><button class="block primary" data-act="fixed-edit" data-v="">固定の支払いを追加</button>'})
 };
 function acctForm(id) {
@@ -334,6 +339,14 @@ const acts = {
   'pick-emoji': b => { const f = b.closest('[data-form]').querySelector('[data-f=emoji]'); f.value = dataOf(b); },
   'acct-edit': b => openSheet(acctForm(dataOf(b))),
   'card-edit': b => { if (!db.accounts.length) { tell('先に口座を登録してください(引き落とし元になります)'); return; } openSheet(cardForm(dataOf(b))); },
+  'cat-move': b => {
+    if (b.disabled) return;
+    const id = dataOf(b), d = Number(b.dataset.d), c = catById(id); if (!c) return;
+    const same = db.cats.filter(x => x.type === c.type), i = same.findIndex(x => x.id === id), o = same[i + d]; if (!o) return;
+    const a = db.cats.indexOf(c), z = db.cats.indexOf(o);
+    db.cats[a] = o; db.cats[z] = c;
+    commit(); renderSheet();
+  },
   'cat-edit': b => openSheet(catForm(dataOf(b))),
   'fixed-edit': b => { if (!db.accounts.length) { tell('先に口座を登録してください'); return; } openSheet(fixedForm(dataOf(b))); },
   'acct-save': b => {

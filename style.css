@@ -77,4 +77,5 @@ input[type=checkbox]{width:auto}
 .toast[hidden]{display:none}
 .emojis{display:flex;flex-wrap:wrap;margin-top:6px}
 .emojis button{border:0;font-size:22px;padding:4px 6px}
+button:disabled{opacity:.35;cursor:default}
 .empty{text-align:center;color:var(--sub);padding:18px 0}
