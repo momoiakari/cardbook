@@ -152,13 +152,18 @@ function balances(today) {
 }
 
 // ===== 固定の支払いを自動で記録 =====
-// 固定の支払いの支払い日のうち、from の翌日から to までのもの
+// 固定の支払いを実際に払う日。口座払いは、休日なら翌営業日にずらす(カード払いは利用日のまま)
+const fixedActualDate = (f, nominal) => f.m.k === 'acct' ? nextBusinessDay(nominal, db.settings.newyear) : nominal;
+// 固定の支払いの実際の支払い日のうち、from より後で to までのもの
 function fixedDates(f, from, to) {
   const sp = parse(f.start), sym = sp.y + '-' + pad(sp.m), out = [];
   for (let k = 0; k < 1200; k++) {
-    const date = clampDay(addMonths(sym, k * f.every), f.day);
-    if (date > to || (f.end && date > f.end)) break;
-    if (date < f.start || date <= from) continue;
+    const nominal = clampDay(addMonths(sym, k * f.every), f.day);
+    if (nominal > to || (f.end && nominal > f.end)) break;
+    if (nominal < f.start) continue;
+    const date = fixedActualDate(f, nominal);
+    if (date > to) break;
+    if (date <= from) continue;
     out.push(date);
   }
   return out;

@@ -198,16 +198,23 @@ function viewCard() {
   const methods = db.cards.map(c => ({k: 'card:' + c.id, n: c.name, ico: '💳'})).concat(db.accounts.map(a => ({k: 'acct:' + a.id, n: a.name, ico: '👛'})));
   let h = `<h1>カード</h1><div class="nav"><button data-act="cardm" data-v="-1">‹</button><span class="t">${monthLabel(ym)}の利用額</span><button data-act="cardm" data-v="1">›</button></div><div class="card list">` +
     (methods.map(x => `<div class="item"><div class="ico">${x.ico}</div><div class="mid">${esc(x.n)}</div><div class="num">${yen(use[x.k] || 0)}</div></div>`).join('') || '<div class="empty">カードや口座を登録してください</div>') + '</div>';
-  const dues = cardDues().filter(x => x.due >= ym + '-01' && ymOf(x.due) <= addMonths(ymOf(today), 5));
+  // 引き落とし予定: カードに加えて、口座払いの固定の支払いと、今後の日付で入れた口座払いの記録
+  const from = ym + '-01', lastM = addMonths(ymOf(today), 5), rows = [];
+  cardDues().forEach(x => { if (x.due >= from && ymOf(x.due) <= lastM) { const c = cardById(x.card); rows.push({date: x.due, ico: '💳', name: c.name, sub: methodName({k: 'acct', id: c.acct}) + 'から', amount: x.amount, done: x.due <= today, plan: false}); } });
+  db.fixed.forEach(f => { if (f.m.k === 'acct') fixedDates(f, today, clampDay(lastM, 0)).forEach(d => { if (d >= from) rows.push({date: d, ico: '🏦', name: f.name, sub: methodName(f.m) + 'から' + (f.variable ? '(目安)' : ''), amount: f.amount, done: false, plan: true}); }); });
+  db.entries.forEach(e => {
+    if (e.type !== 'out' || e.m.k !== 'acct' || e.date < from || ymOf(e.date) > lastM) return;
+    if (e.fixed && e.date <= today) rows.push({date: e.date, ico: '🏦', name: e.memo || '固定の支払い', sub: methodName(e.m) + 'から' + (e.est ? '(要確認)' : ''), amount: e.amount, done: true, plan: false});
+    else if (e.date > today && !e.fixed) rows.push({date: e.date, ico: '🏦', name: (catById(e.cat) ? catById(e.cat).name : '支払い') + (e.memo ? ' ' + e.memo : ''), sub: methodName(e.m) + 'から', amount: e.amount, done: false, plan: true});
+  });
+  rows.sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : 0);
   h += '<h2>引き落とし予定</h2>';
-  if (!dues.length) h += '<div class="card empty">予定はありません</div>';
+  if (!rows.length) h += '<div class="card empty">予定はありません</div>';
   else {
-    const g = {}; dues.forEach(x => { (g[ymOf(x.due)] || (g[ymOf(x.due)] = [])).push(x); });
+    const g = {}; rows.forEach(x => { (g[ymOf(x.date)] || (g[ymOf(x.date)] = [])).push(x); });
     Object.keys(g).sort().forEach(m => {
-      h += `<div class="card"><div class="row"><b>${monthLabel(m)}</b><span class="num">${yen(g[m].reduce((s, x) => s + x.amount, 0))}</span></div><div class="list">` + g[m].map(x => {
-        const c = cardById(x.card);
-        return `<div class="item"><div class="ico">💳</div><div class="mid"><div>${shortDate(x.due)}(${WD[dow(x.due)]}) ${esc(c.name)}${x.due <= today ? '<span class="badge">済</span>' : ''}</div><div class="sub">${esc(methodName({k: 'acct', id: c.acct}))}から</div></div><div class="num">${yen(x.amount)}</div></div>`;
-      }).join('') + '</div></div>';
+      h += `<div class="card"><div class="row"><b>${monthLabel(m)}</b><span class="num">${yen(g[m].reduce((s, x) => s + x.amount, 0))}</span></div><div class="list">` + g[m].map(x =>
+        `<div class="item"><div class="ico">${x.ico}</div><div class="mid"><div>${shortDate(x.date)}(${WD[dow(x.date)]}) ${esc(x.name)}${x.done ? '<span class="badge">済</span>' : ''}</div><div class="sub">${esc(x.sub)}</div></div><div class="num">${yen(x.amount)}</div></div>`).join('') + '</div></div>';
     });
   }
   const totalBal = db.accounts.reduce((s, a) => s + bal[a.id], 0);
